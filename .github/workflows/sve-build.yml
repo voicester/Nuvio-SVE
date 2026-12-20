@@ -87,20 +87,34 @@ jobs:
       - name: Build release APK
         run: ./gradlew :app:assembleFullRelease --stacktrace
 
-      - name: Collect APK
+      - name: Collect APKs
         run: |
           apk="$(find app/build/outputs/apk/full/release -name '*universal*.apk' | head -n1)"
           [ -n "$apk" ] || apk="$(find app/build/outputs/apk/full/release -name '*.apk' | head -n1)"
           [ -n "$apk" ] || { echo "No APK built" >&2; exit 1; }
           mkdir -p out
           cp "$apk" out/nuvio-sve.apk
+          # Smaller APK for ARM64 TV boxes (NVIDIA Shield, Chromecast with Google TV, most Android TVs).
+          arm="$(find app/build/outputs/apk/full/release -name '*arm64-v8a*.apk' | head -n1)"
+          [ -n "$arm" ] && cp "$arm" out/nuvio-sve-arm64.apk
           ls -la out
+
+      - name: Verify signature and package
+        run: |
+          bt="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n1)"
+          for f in out/*.apk; do
+            "$bt/apksigner" verify --print-certs "$f" > sig.txt
+            cert="$(grep -m1 'SHA-256 digest' sig.txt | sed 's/.*: //')"
+            pkg="$("$bt/aapt2" dump badging "$f" | grep -m1 "^package:" | sed 's/package: //')"
+            size="$(du -m "$f" | cut -f1)"
+            echo "::notice title=$(basename "$f")::${size} MB, ${pkg}, cert SHA-256 ${cert:0:16}…"
+          done
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
           name: nuvio-sve-apk
-          path: out/nuvio-sve.apk
+          path: out/*.apk
           retention-days: 14
 
       - name: Publish release
@@ -108,7 +122,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           tag="sve-${GITHUB_RUN_NUMBER}"
-          gh release create "$tag" out/nuvio-sve.apk \
+          gh release create "$tag" out/*.apk \
             --title "Nuvio SVE build ${GITHUB_RUN_NUMBER}" \
-            --notes "Automatische build van ${GITHUB_SHA::7}. Installeer via Downloader: https://github.com/${GITHUB_REPOSITORY}/releases/latest/download/nuvio-sve.apk" \
+            --notes "Automatische build van ${GITHUB_SHA::7}. Downloader: https://github.com/${GITHUB_REPOSITORY}/releases/latest/download/nuvio-sve-arm64.apk (Shield/ARM64, klein) of .../nuvio-sve.apk (universeel)" \
             --latest
