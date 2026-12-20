@@ -436,8 +436,12 @@ class AuthManager @Inject constructor(
             Result.success(result)
         } catch (error: Exception) {
             val message = error.message.orEmpty().lowercase()
-            val missingV2 = message.contains("could not find the function") &&
-                message.contains("start_device_login_session")
+            // SVE: newer PostgREST reports a missing RPC as PGRST202 "Searched for the function ...",
+            // older ones as "Could not find the function ...". Self-hosted servers may lack the v2 RPC.
+            val missingV2 = message.contains("start_device_login_session") &&
+                (message.contains("could not find the function") ||
+                    message.contains("searched for the function") ||
+                    message.contains("pgrst202"))
             if (!missingV2) {
                 Log.e(TAG, "$trace startDeviceLoginSession failed elapsedMs=${SystemClock.elapsedRealtime() - startedAtMs} error=${error.diagnosticSummary()}", error)
                 return Result.failure(error)
@@ -484,7 +488,9 @@ class AuthManager @Inject constructor(
         } catch (e: Exception) {
             val message = e.message.orEmpty().lowercase()
             val shouldRetryLegacySignature = !deviceName.isNullOrBlank() &&
-                message.contains("could not find the function") &&
+                (message.contains("could not find the function") ||
+                    message.contains("searched for the function") ||
+                    message.contains("pgrst202")) &&
                 message.contains("start_tv_login_session") &&
                 message.contains("p_device_name")
 
