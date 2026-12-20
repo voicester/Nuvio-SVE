@@ -222,7 +222,20 @@ fun SveLiveTvScreen(
                             setShutterBackgroundColor(android.graphics.Color.BLACK)
                             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
                             player = viewModel.playback.player
+                            // SVE: keep the screen awake (no Shield/Android TV screensaver) while a channel plays.
+                            keepScreenOn = viewModel.playback.player.isPlaying
+                            val awake = object : androidx.media3.common.Player.Listener {
+                                override fun onIsPlayingChanged(isPlaying: Boolean) {
+                                    keepScreenOn = isPlaying
+                                }
+                            }
+                            viewModel.playback.player.addListener(awake)
+                            tag = awake
                         }
+                    },
+                    onRelease = { view ->
+                        (view.tag as? androidx.media3.common.Player.Listener)?.let { viewModel.playback.player.removeListener(it) }
+                        view.keepScreenOn = false
                     },
                     update = { view -> if (view.player == null) view.player = viewModel.playback.player }
                 )
