@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="sve_no_backend_title">Inloggen met je eigen server</string>
+    <string name="sve_no_backend_body">Deze build heeft geen officiële Nuvio-server. Verbind met je eigen Nuvio-server om je account te synchroniseren, of ga door zonder account: add-ons, Trakt en Live TV werken ook zonder.</string>
+    <string name="sve_no_backend_back">Terug</string>
+</resources>

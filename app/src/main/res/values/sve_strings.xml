@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="sve_no_backend_title">Sign in with your own server</string>
+    <string name="sve_no_backend_body">This build has no official Nuvio server. Connect to your own Nuvio server to sync your account, or continue without an account: add-ons, Trakt and Live TV work without one.</string>
+    <string name="sve_no_backend_back">Back</string>
+</resources>

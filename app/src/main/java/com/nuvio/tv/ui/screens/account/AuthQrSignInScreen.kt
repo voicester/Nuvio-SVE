@@ -105,6 +105,7 @@ fun AuthQrSignInScreen(
     var exitRequested by remember { mutableStateOf(false) }
     var showSignOutConfirmation by remember { mutableStateOf(false) }
     val loginFocusRequester = remember { FocusRequester() }
+    var connectRequests by remember { mutableStateOf(0) } // SVE
 
     fun leaveAuthScreen() {
         exitRequested = true
@@ -138,6 +139,7 @@ fun AuthQrSignInScreen(
     LaunchedEffect(uiState.authState, isSignedIn, uiState.qrLoginCode, uiState.isLoading, uiState.error, exitRequested) {
         if (
             useQrLogin &&
+            !viewModel.hasNoBackend &&
             !exitRequested &&
             uiState.authState !is AuthState.Loading &&
             !isSignedIn &&
@@ -191,40 +193,56 @@ fun AuthQrSignInScreen(
                 useEmailLogin = useEmailLogin
             )
 
-            AuthQrLoginPane(
-                modifier = Modifier
-                    .width(460.dp)
-                    .fillMaxHeight()
-                    .background(AuthPaneBackground)
-                    .drawBehind {
-                        drawLine(
-                            color = AuthPaneBorder,
-                            start = Offset(0f, 0f),
-                            end = Offset(0f, size.height),
-                            strokeWidth = 1.dp.toPx()
-                        )
+            if (viewModel.hasNoBackend && !isSignedIn) {
+                // SVE: no official Nuvio server in this build: offer your own server or no account.
+                SveNoBackendPane(
+                    modifier = Modifier
+                        .width(460.dp)
+                        .fillMaxHeight()
+                        .background(AuthPaneBackground),
+                    isOnboardingMode = isOnboardingMode,
+                    onConnectOwnServer = { connectRequests++ },
+                    onContinueWithoutAccount = {
+                        if (isOnboardingMode) continueFromAuthScreen() else leaveAuthScreen()
                     },
-                uiState = uiState,
-                isSignedIn = isSignedIn,
-                isOnboardingMode = isOnboardingMode,
-                useEmailLogin = useEmailLogin,
-                onSignIn = viewModel::signIn,
-                onRefreshOrSignOut = {
-                    if (isSignedIn) {
-                        showSignOutConfirmation = true
-                    } else {
-                        viewModel.startQrLogin()
-                    }
-                },
-                onBackOrContinue = {
-                    if (isOnboardingMode) {
-                        continueFromAuthScreen()
-                    } else {
-                        leaveAuthScreen()
-                    }
-                },
-                initialFocusRequester = loginFocusRequester
-            )
+                    initialFocusRequester = loginFocusRequester
+                )
+            } else {
+                AuthQrLoginPane(
+                    modifier = Modifier
+                        .width(460.dp)
+                        .fillMaxHeight()
+                        .background(AuthPaneBackground)
+                        .drawBehind {
+                            drawLine(
+                                color = AuthPaneBorder,
+                                start = Offset(0f, 0f),
+                                end = Offset(0f, size.height),
+                                strokeWidth = 1.dp.toPx()
+                            )
+                        },
+                    uiState = uiState,
+                    isSignedIn = isSignedIn,
+                    isOnboardingMode = isOnboardingMode,
+                    useEmailLogin = useEmailLogin,
+                    onSignIn = viewModel::signIn,
+                    onRefreshOrSignOut = {
+                        if (isSignedIn) {
+                            showSignOutConfirmation = true
+                        } else {
+                            viewModel.startQrLogin()
+                        }
+                    },
+                    onBackOrContinue = {
+                        if (isOnboardingMode) {
+                            continueFromAuthScreen()
+                        } else {
+                            leaveAuthScreen()
+                        }
+                    },
+                    initialFocusRequester = loginFocusRequester
+                )
+            }
         }
 
         if (BuildConfig.FEATURE_CUSTOM_SERVER_CONNECTIONS_ENABLED) {
@@ -232,7 +250,8 @@ fun AuthQrSignInScreen(
                 viewModel = hiltViewModel(),
                 modifier = Modifier
                     .align(Alignment.TopStart)
-                    .padding(28.dp)
+                    .padding(28.dp),
+                connectRequests = connectRequests
             )
         }
     }

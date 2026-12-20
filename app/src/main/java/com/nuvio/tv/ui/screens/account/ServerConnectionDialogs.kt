@@ -64,11 +64,18 @@ import kotlinx.coroutines.delay
 @Composable
 internal fun ServerOptionsMenuHost(
     viewModel: ServerConnectionViewModel,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    connectRequests: Int = 0 // SVE: each increment opens "Connect to your own server"
 ) {
     val uiState by viewModel.uiState.collectAsState()
     var expanded by remember { mutableStateOf(false) }
     var showConnectionDialog by remember { mutableStateOf(false) }
+    LaunchedEffect(connectRequests) {
+        if (connectRequests > 0) {
+            viewModel.resetDiscovery()
+            showConnectionDialog = true
+        }
+    }
     var showOfficialConfirmation by remember { mutableStateOf(false) }
     val firstMenuItemFocusRequester = remember { FocusRequester() }
 

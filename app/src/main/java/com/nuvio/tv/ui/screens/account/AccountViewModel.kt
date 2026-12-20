@@ -93,6 +93,10 @@ class AccountViewModel @Inject constructor(
     val usesEmailPasswordLogin: Boolean
         get() = serverConfiguration.isCustom && serverConfiguration.capabilities.emailPasswordAuth
 
+    /** SVE: this build has no official Nuvio backend and no own server is connected yet. */
+    val hasNoBackend: Boolean
+        get() = !serverConfiguration.isCustom && serverConfiguration.backendUrl.isBlank()
+
     init {
         observeAuthState()
         observeProfileNames()
