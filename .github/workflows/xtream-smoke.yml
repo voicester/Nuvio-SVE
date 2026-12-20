@@ -1,0 +1,48 @@
+name: Xtream smoke test
+
+# Signs in to the Xtream servers in the SVE_XTREAM_TEST secret ("user|password|server1,server2")
+# with the app's own Live TV code and reports channels, groups and guide matches as notices.
+
+on:
+  push:
+    branches: [main]
+    paths: ['app/src/main/java/com/nuvio/tv/livetv/**', 'app/src/test/java/com/nuvio/tv/livetv/**', '.github/workflows/xtream-smoke.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+          cache: gradle
+      - name: Prepare
+        run: |
+          touch local.properties local.dev.properties
+          python3 native/usenet/scripts/fetch_prebuilts.py
+      - name: Live Xtream test
+        env:
+          SVE_XTREAM_TEST: ${{ secrets.SVE_XTREAM_TEST }}
+        run: ./gradlew :app:testFullDebugUnitTest --tests 'com.nuvio.tv.livetv.source.XtreamLiveSmokeTest' --tests 'com.nuvio.tv.livetv.parse.*' --tests 'com.nuvio.tv.livetv.ui.*' --tests 'com.nuvio.tv.livetv.data.*' --stacktrace
+      - name: Report
+        if: always()
+        run: |
+          f=app/build/sve-xtream-smoke.txt
+          if [ -f "$f" ]; then while IFS= read -r l; do echo "::notice title=Xtream::$l"; done < "$f"; else echo "::warning title=Xtream::no report written"; fi
+          for x in app/build/test-results/testFullDebugUnitTest/*.xml; do
+            python3 - "$x" <<'PY'
+          import sys, xml.etree.ElementTree as ET
+          t = ET.parse(sys.argv[1]).getroot()
+          for tc in t.iter('testcase'):
+              for f in list(tc.findall('failure')) + list(tc.findall('error')):
+                  msg = (f.get('message') or '').replace('\n', ' ')[:300]
+                  print(f"::error title=Test failed::{tc.get('classname')}.{tc.get('name')}: {msg}")
+          PY
+          done
