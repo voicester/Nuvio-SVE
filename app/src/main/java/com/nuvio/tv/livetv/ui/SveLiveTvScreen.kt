@@ -114,6 +114,7 @@ fun SveLiveTvScreen(
     var guideMode by remember { mutableStateOf(false) }
     var optionsFor by remember { mutableStateOf<LiveRow?>(null) }
     var panel by remember { mutableStateOf(SvePanel.NONE) }
+    var groupOptionsFor by remember { mutableStateOf<SveGroup?>(null) }
     val allGroups by viewModel.allGroups.collectAsState()
     val searchQuery by viewModel.searchQuery.collectAsState()
     val searchRows by viewModel.searchRows.collectAsState()
@@ -121,8 +122,8 @@ fun SveLiveTvScreen(
     // never on a group change, so moving through the groups keeps focus there (TiviMate).
     var focusTick by remember { mutableIntStateOf(1) }
     var handledTick by remember { mutableIntStateOf(0) }
-    LaunchedEffect(fullscreen, guideMode, optionsFor == null, panel) {
-        if (!fullscreen && !guideMode && optionsFor == null && panel == SvePanel.NONE) focusTick++
+    LaunchedEffect(fullscreen, guideMode, optionsFor == null, panel, groupOptionsFor == null) {
+        if (!fullscreen && !guideMode && optionsFor == null && panel == SvePanel.NONE && groupOptionsFor == null) focusTick++
     }
 
     // Stop the stream when the app or screen goes to the background, resume on return.
@@ -142,7 +143,7 @@ fun SveLiveTvScreen(
         }
     }
 
-    BackHandler(enabled = !fullscreen && optionsFor == null && panel == SvePanel.NONE) {
+    BackHandler(enabled = !fullscreen && optionsFor == null && panel == SvePanel.NONE && groupOptionsFor == null) {
         if (guideMode) guideMode = false else onBack()
     }
 
@@ -179,7 +180,7 @@ fun SveLiveTvScreen(
                 onOpenGuide = { guideMode = true },
                 onOpenSearch = { panel = SvePanel.SEARCH },
                 onOpenGroups = { panel = SvePanel.GROUPS },
-                onHideGroup = { id -> allGroups.firstOrNull { it.id == id }?.let { viewModel.setGroupHidden(it, true) } },
+                onGroupOptions = { id -> groupOptionsFor = allGroups.firstOrNull { it.id == id } },
                 onOpenSources = onOpenSources,
                 onRefresh = viewModel::refreshAll
             )
@@ -261,6 +262,16 @@ fun SveLiveTvScreen(
             SvePanel.NONE -> Unit
         }
 
+        groupOptionsFor?.let { group ->
+            SveGroupOptionsPanel(
+                group = group,
+                onTogglePinned = { viewModel.setGroupPinned(group, !group.pinned); groupOptionsFor = null },
+                onAllToFavorites = { viewModel.addGroupToFavorites(group); groupOptionsFor = null },
+                onHide = { viewModel.setGroupHidden(group, true); groupOptionsFor = null },
+                onDismiss = { groupOptionsFor = null }
+            )
+        }
+
         optionsFor?.let { row ->
             SveOptionsPanel(
                 row = row,
@@ -294,7 +305,7 @@ private fun ListLayout(
     onOpenGuide: () -> Unit,
     onOpenSearch: () -> Unit,
     onOpenGroups: () -> Unit,
-    onHideGroup: (String) -> Unit,
+    onGroupOptions: (String) -> Unit,
     onOpenSources: () -> Unit,
     onRefresh: () -> Unit
 ) {
@@ -313,7 +324,7 @@ private fun ListLayout(
                 groups = ui.groups,
                 selected = ui.selectedGroup,
                 onGroup = onGroup,
-                onHideGroup = onHideGroup,
+                onGroupOptions = onGroupOptions,
                 modifier = Modifier
                     .width(GROUP_WIDTH_DP.dp)
                     .fillMaxHeight()
@@ -413,7 +424,7 @@ private fun GroupColumn(
     groups: List<SveGroup>,
     selected: String,
     onGroup: (String) -> Unit,
-    onHideGroup: (String) -> Unit,
+    onGroupOptions: (String) -> Unit,
     modifier: Modifier
 ) {
     val state = rememberLazyListState()
@@ -424,6 +435,7 @@ private fun GroupColumn(
     ) {
         itemsIndexed(groups, key = { _, g -> g.id }) { _, group ->
             var focused by remember { mutableStateOf(false) }
+            var groupLongPressed by remember { mutableStateOf(false) }
             val isSelected = group.id == selected
             Row(
                 modifier = Modifier
@@ -443,12 +455,21 @@ private fun GroupColumn(
                         if (it.isFocused) onGroup(group.id)
                     }
                     .onPreviewKeyEvent { e ->
-                        // Menu on a playlist group hides it (TiviMate); Groepen brings it back.
-                        if (e.type == KeyEventType.KeyUp && e.key == Key.Menu && group.id.startsWith(SveLiveTvViewModel.GROUP_PREFIX)) {
-                            onHideGroup(group.id)
-                            true
-                        } else {
-                            false
+                        // Menu or long-press OK on a playlist group: its options (favorite, hide).
+                        val isGroup = group.id.startsWith(SveLiveTvViewModel.GROUP_PREFIX)
+                        val ok = e.key == Key.DirectionCenter || e.key == Key.Enter
+                        when {
+                            !isGroup -> false
+                            e.type == KeyEventType.KeyUp && e.key == Key.Menu -> { onGroupOptions(group.id); true }
+                            ok && e.type == KeyEventType.KeyDown && e.nativeKeyEvent.repeatCount > 0 -> {
+                                if (!groupLongPressed) {
+                                    groupLongPressed = true
+                                    onGroupOptions(group.id)
+                                }
+                                true
+                            }
+                            ok && e.type == KeyEventType.KeyUp && groupLongPressed -> { groupLongPressed = false; true }
+                            else -> false
                         }
                     }
                     .clickable { onGroup(group.id) }
@@ -456,7 +477,7 @@ private fun GroupColumn(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    group.label,
+                    if (group.pinned) "★ ${group.label}" else group.label,
                     color = if (isSelected || focused) SveColors.Text else SveColors.TextDim,
                     fontSize = 15.sp,
                     fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,

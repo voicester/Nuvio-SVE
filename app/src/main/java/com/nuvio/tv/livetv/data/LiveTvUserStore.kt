@@ -87,6 +87,13 @@ class LiveTvUserStore @Inject constructor(
         prefs[FAVORITES] = encodeStringList(withFavorite(favorites, key, key !in favorites))
     }
 
+    /** SVE: adds every channel of [keys] (a whole group) to the favorites in one write. */
+    suspend fun addFavorites(keys: List<String>): Boolean = write { prefs ->
+        var favorites = decodeFavorites(prefs[FAVORITES])
+        for (k in keys) if (k !in favorites) favorites = withFavorite(favorites, k, true)
+        prefs[FAVORITES] = encodeStringList(favorites)
+    }
+
     /** Channel [key] played long enough to count as watched at [atMs] (L8-D2): Recents head. */
     suspend fun recordWatched(key: String, atMs: Long): Boolean = write { prefs ->
         val updated = withRecent(decodeRecents(prefs[RECENTS]), key, atMs)

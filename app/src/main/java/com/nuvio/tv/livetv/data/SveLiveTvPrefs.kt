@@ -27,6 +27,20 @@ class SveLiveTvPrefs @Inject constructor(@ApplicationContext context: Context) {
     fun setAllHidden(groups: Collection<String>, hidden: Boolean) =
         write(if (hidden) _hiddenGroups.value + groups else _hiddenGroups.value - groups.toSet())
 
+    private val _pinnedGroups = MutableStateFlow(readPinned())
+
+    /** Favorite groups, in the order they were pinned: listed right under Favorites and Recents. */
+    val pinnedGroups: StateFlow<List<String>> = _pinnedGroups.asStateFlow()
+
+    fun setPinned(group: String, pinned: Boolean) {
+        val now = _pinnedGroups.value.filter { it != group } + if (pinned) listOf(group) else emptyList()
+        _pinnedGroups.value = now
+        prefs.edit().putString(KEY_PINNED, now.joinToString(SEP)).apply()
+    }
+
+    private fun readPinned(): List<String> =
+        prefs.getString(KEY_PINNED, null)?.split(SEP)?.filter { it.isNotEmpty() }.orEmpty()
+
     private fun read(): Set<String> = prefs.getStringSet(KEY_HIDDEN, emptySet())?.toSet().orEmpty()
 
     private fun write(groups: Set<String>) {
@@ -36,5 +50,7 @@ class SveLiveTvPrefs @Inject constructor(@ApplicationContext context: Context) {
 
     private companion object {
         const val KEY_HIDDEN = "hidden_groups"
+        const val KEY_PINNED = "pinned_groups"
+        const val SEP = "\u0001"
     }
 }

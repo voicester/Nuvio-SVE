@@ -45,7 +45,7 @@ jobs:
             touch local.properties
           fi
           touch local.dev.properties
-          for key in TRAKT_CLIENT_ID TRAKT_CLIENT_SECRET TMDB_API_KEY NUVIO_SUPABASE_URL NUVIO_SUPABASE_ANON_KEY; do
+          for key in TRAKT_CLIENT_ID TMDB_API_KEY NUVIO_SUPABASE_URL NUVIO_SUPABASE_ANON_KEY; do
             if grep -Eq "^[[:space:]]*${key}[[:space:]]*=[[:space:]]*.+$" local.properties; then
               echo "OK: $key"
             else

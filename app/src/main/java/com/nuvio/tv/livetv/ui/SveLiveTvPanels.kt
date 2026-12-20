@@ -244,3 +244,32 @@ fun SveSearchPanel(
         }
     }
 }
+
+/** Menu / long-press OK on a playlist group: make it a favorite group, add all its channels, hide it. */
+@Composable
+fun SveGroupOptionsPanel(
+    group: SveGroup,
+    onTogglePinned: () -> Unit,
+    onAllToFavorites: () -> Unit,
+    onHide: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val first = remember { FocusRequester() }
+    LaunchedEffect(Unit) {
+        delay(60)
+        runCatching { first.requestFocus() }
+    }
+    SidePanel(width = 380, onDismiss = onDismiss) {
+        Text(group.label, color = SveColors.Text, fontSize = 20.sp, fontWeight = FontWeight.Bold, maxLines = 2)
+        Text("${group.count} zenders", color = SveColors.TextDim, fontSize = 13.sp)
+        Spacer(Modifier.height(20.dp))
+        PanelButton(
+            if (group.pinned) "Verwijderen uit favoriete groepen" else "Favoriete groep (bovenaan zetten)",
+            onTogglePinned,
+            Modifier.focusRequester(first)
+        )
+        PanelButton("Alle ${group.count} zenders naar Favorieten", onAllToFavorites)
+        PanelButton("Groep verbergen", onHide)
+        PanelButton("Sluiten", onDismiss)
+    }
+}

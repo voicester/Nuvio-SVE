@@ -41,7 +41,7 @@ import okhttp3.OkHttpClient
 import javax.inject.Inject
 
 /** One entry of the group column (TiviMate's left list). [hidden]: only in the manage panel. */
-data class SveGroup(val id: String, val label: String, val count: Int, val hidden: Boolean = false)
+data class SveGroup(val id: String, val label: String, val count: Int, val hidden: Boolean = false, val pinned: Boolean = false)
 
 /** What the Live TV screen shows. */
 data class SveLiveUi(
@@ -147,16 +147,18 @@ class SveLiveTvViewModel @Inject constructor(
         val group: String,
         val refs: Map<String, EpgRef>?,
         val hasChannelSource: Boolean,
-        val hidden: Set<String> = emptySet()
+        val hidden: Set<String> = emptySet(),
+        val pinned: List<String> = emptyList()
     )
 
     private val inputs = combine(
         combine(lineup, userState, selectedGroup, refs, hasChannelSource) { l, u, g, r, has -> Inputs(l, u, g, r, has) },
-        prefs.hiddenGroups
-    ) { input, hidden -> input.copy(hidden = hidden) }
+        prefs.hiddenGroups,
+        prefs.pinnedGroups
+    ) { input, hidden, pinned -> input.copy(hidden = hidden, pinned = pinned) }
 
     /** Every playlist group with its count and whether it is hidden: the manage-groups panel. */
-    val allGroups: StateFlow<List<SveGroup>> = combine(lineup, prefs.hiddenGroups) { l, hidden ->
+    val allGroups: StateFlow<List<SveGroup>> = combine(lineup, prefs.hiddenGroups, prefs.pinnedGroups) { l, hidden, pinned ->
         if (l == null) {
             emptyList()
         } else {
@@ -165,7 +167,9 @@ class SveLiveTvViewModel @Inject constructor(
                 val g = groupOf(ch)
                 counts[g] = (counts[g] ?: 0) + 1
             }
-            counts.map { (name, count) -> SveGroup(GROUP_PREFIX + name, name, count, hidden = name in hidden) }
+            counts.map { (name, count) ->
+                SveGroup(GROUP_PREFIX + name, name, count, hidden = name in hidden, pinned = name in pinned)
+            }
         }
     }.flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
@@ -199,6 +203,19 @@ class SveLiveTvViewModel @Inject constructor(
         if (group.id.startsWith(GROUP_PREFIX)) prefs.setHidden(group.label, hidden)
     }
 
+    /** Pins [group] under Favorites/Recents (a favorite group), or unpins it. */
+    fun setGroupPinned(group: SveGroup, pinned: Boolean) {
+        if (group.id.startsWith(GROUP_PREFIX)) prefs.setPinned(group.label, pinned)
+    }
+
+    /** Adds every channel of [group] to the favorites (the store keeps at most 500). */
+    fun addGroupToFavorites(group: SveGroup) {
+        val l = lineup.value ?: return
+        val name = group.id.removePrefix(GROUP_PREFIX)
+        val keys = l.channels.filter { groupOf(it) == name }.map { it.key }
+        viewModelScope.launch { userStore.addFavorites(keys) }
+    }
+
     fun setAllGroupsHidden(groups: List<SveGroup>, hidden: Boolean) {
         prefs.setAllHidden(groups.filter { it.id.startsWith(GROUP_PREFIX) }.map { it.label }, hidden)
     }
@@ -208,7 +225,7 @@ class SveLiveTvViewModel @Inject constructor(
         val favorites = input.user?.favorites.orEmpty()
         val recents = input.user?.recentKeys.orEmpty()
         val lists = LiveTvModel.userLists(l, favorites, recents)
-        val groups = buildGroups(l, lists, input.hidden)
+        val groups = buildGroups(l, lists, input.hidden, input.pinned)
         val group = input.group.takeIf { id -> groups.any { it.id == id } } ?: GROUP_ALL
         val channels = channelsOf(group, l, lists, input.hidden)
         val rows = LiveTvModel.rows(
@@ -365,7 +382,7 @@ class SveLiveTvViewModel @Inject constructor(
         playback.tune(channel)
     }
 
-    private fun buildGroups(l: Lineup, lists: UserLists, hidden: Set<String>): List<SveGroup> {
+    private fun buildGroups(l: Lineup, lists: UserLists, hidden: Set<String>, pinned: List<String>): List<SveGroup> {
         val counts = LinkedHashMap<String, Int>()
         var visible = 0
         for (ch in l.channels) {
@@ -377,8 +394,12 @@ class SveLiveTvViewModel @Inject constructor(
         return buildList {
             add(SveGroup(GROUP_FAVORITES, "Favorieten", lists.favorites.size))
             add(SveGroup(GROUP_RECENTS, "Recent bekeken", lists.recents.size))
+            // Favorite groups first, in the order they were pinned (TiviMate's favorite groups).
+            for (name in pinned) counts[name]?.let { add(SveGroup(GROUP_PREFIX + name, name, it, pinned = true)) }
             add(SveGroup(GROUP_ALL, "Alle zenders", visible))
-            counts.forEach { (name, count) -> add(SveGroup(GROUP_PREFIX + name, name, count)) }
+            counts.forEach { (name, count) ->
+                if (name !in pinned) add(SveGroup(GROUP_PREFIX + name, name, count))
+            }
         }
     }
 
