@@ -1,0 +1,114 @@
+name: Build Nuvio SVE
+
+# Builds the Nuvio SVE release APK on every push to main (and on demand), and publishes it as a
+# GitHub release. The newest APK is always at:
+#   https://github.com/<owner>/<repo>/releases/latest/download/nuvio-sve.apk
+# (Downloader on the TV can only fetch that while the repository is public.)
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: sve-build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build and publish APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+          cache: gradle
+
+      - name: Write local.properties from secrets
+        env:
+          SVE_LOCAL_PROPERTIES: ${{ secrets.SVE_LOCAL_PROPERTIES }}
+        run: |
+          if [ -n "$SVE_LOCAL_PROPERTIES" ]; then
+            printf '%s\n' "$SVE_LOCAL_PROPERTIES" > local.properties
+          else
+            echo "::warning::Secret SVE_LOCAL_PROPERTIES is not set: Trakt, TMDB and Nuvio account sign-in will not work in this build."
+            touch local.properties
+          fi
+          touch local.dev.properties
+          for key in TRAKT_CLIENT_ID TRAKT_CLIENT_SECRET TMDB_API_KEY NUVIO_SUPABASE_URL NUVIO_SUPABASE_ANON_KEY; do
+            if grep -Eq "^[[:space:]]*${key}[[:space:]]*=[[:space:]]*.+$" local.properties; then
+              echo "OK: $key"
+            else
+              echo "::warning::$key is missing from SVE_LOCAL_PROPERTIES"
+            fi
+          done
+
+      - name: Signing key
+        env:
+          SVE_KEYSTORE_BASE64: ${{ secrets.SVE_KEYSTORE_BASE64 }}
+          SVE_KEYSTORE_PASSWORD: ${{ secrets.SVE_KEYSTORE_PASSWORD }}
+        run: |
+          ks="$RUNNER_TEMP/sve.jks"
+          if [ -n "$SVE_KEYSTORE_BASE64" ] && [ -n "$SVE_KEYSTORE_PASSWORD" ]; then
+            printf '%s' "$SVE_KEYSTORE_BASE64" | base64 --decode > "$ks"
+            pass="$SVE_KEYSTORE_PASSWORD"
+          else
+            echo "::warning::No SVE_KEYSTORE_BASE64/SVE_KEYSTORE_PASSWORD secret: signing with a throwaway key. Each build then needs an uninstall before installing."
+            pass=android
+            keytool -genkeypair -keystore "$ks" -storepass "$pass" -keypass "$pass" -alias sve \
+              -dname "CN=Nuvio SVE,O=SVE,C=NL" -keyalg RSA -keysize 2048 -validity 10000
+          fi
+          {
+            echo "NUVIO_RELEASE_STORE_FILE=$ks"
+            echo "NUVIO_RELEASE_KEY_ALIAS=sve"
+            echo "NUVIO_RELEASE_KEY_PASSWORD=$pass"
+            echo "NUVIO_RELEASE_STORE_PASSWORD=$pass"
+          } >> "$GITHUB_ENV"
+
+      - name: Fetch Usenet sidecars
+        run: |
+          python3 native/usenet/scripts/fetch_prebuilts.py
+          python3 native/usenet/scripts/check_prebuilts.py
+
+      - name: Live TV unit tests (ported from Nuvio KE)
+        continue-on-error: true
+        run: ./gradlew :app:testFullReleaseUnitTest --tests 'com.nuvio.tv.livetv.*' --stacktrace
+
+      - name: Build release APK
+        run: ./gradlew :app:assembleFullRelease --stacktrace
+
+      - name: Collect APK
+        run: |
+          apk="$(find app/build/outputs/apk/full/release -name '*universal*.apk' | head -n1)"
+          [ -n "$apk" ] || apk="$(find app/build/outputs/apk/full/release -name '*.apk' | head -n1)"
+          [ -n "$apk" ] || { echo "No APK built" >&2; exit 1; }
+          mkdir -p out
+          cp "$apk" out/nuvio-sve.apk
+          ls -la out
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: nuvio-sve-apk
+          path: out/nuvio-sve.apk
+          retention-days: 14
+
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="sve-${GITHUB_RUN_NUMBER}"
+          gh release create "$tag" out/nuvio-sve.apk \
+            --title "Nuvio SVE build ${GITHUB_RUN_NUMBER}" \
+            --notes "Automatische build van ${GITHUB_SHA::7}. Installeer via Downloader: https://github.com/${GITHUB_REPOSITORY}/releases/latest/download/nuvio-sve.apk" \
+            --latest
