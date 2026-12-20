@@ -50,22 +50,22 @@ import retrofit2.http.Query
 
 interface TraktApi {
 
-    @POST("oauth/device/code")
+    @POST("https://auth.trakt.tv/oauth/device/code") // SVE: OAuth moved to auth.trakt.tv
     suspend fun requestDeviceCode(
         @Body body: TraktDeviceCodeRequestDto
     ): Response<TraktDeviceCodeResponseDto>
 
-    @POST("oauth/device/token")
+    @POST("https://auth.trakt.tv/oauth/device/token") // SVE: OAuth moved to auth.trakt.tv
     suspend fun requestDeviceToken(
         @Body body: TraktDeviceTokenRequestDto
     ): Response<TraktTokenResponseDto>
 
-    @POST("oauth/token")
+    @POST("https://auth.trakt.tv/oauth/token") // SVE: OAuth moved to auth.trakt.tv
     suspend fun refreshToken(
         @Body body: TraktRefreshTokenRequestDto
     ): Response<TraktTokenResponseDto>
 
-    @POST("oauth/revoke")
+    @POST("https://auth.trakt.tv/oauth/revoke") // SVE: OAuth moved to auth.trakt.tv
     suspend fun revokeToken(
         @Body body: TraktRevokeRequestDto
     ): Response<Unit>

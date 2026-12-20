@@ -44,8 +44,7 @@ Repository secrets (Settings → Secrets and variables → Actions):
 `SVE_LOCAL_PROPERTIES` bevat minimaal:
 
 ```properties
-TRAKT_CLIENT_ID=...        # eigen app op https://trakt.tv/oauth/applications (redirect: urn:ietf:wg:oauth:2.0:oob)
-TRAKT_CLIENT_SECRET=...
+TRAKT_CLIENT_ID=...        # eigen app op https://developer.trakt.tv (redirect: urn:ietf:wg:oauth:2.0:oob); een secret is niet nodig
 TMDB_API_KEY=...           # gratis via https://www.themoviedb.org/settings/api
 NUVIO_SUPABASE_URL=...     # nodig voor inloggen met je Nuvio-account
 NUVIO_SUPABASE_ANON_KEY=...
