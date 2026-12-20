@@ -1,0 +1,9 @@
+# SVE-branded images: "<mode> <glob>". The nightly sync takes NuvioTV's version of any of these
+# that upstream changed and re-stamps the SVE badge with .sve/brand_sve.py.
+wordmark app/src/main/res/drawable-nodpi/app_logo_wordmark*.png
+wordmark app/src/main/res/drawable/nuvio_text.png
+banner app/src/main/res/mipmap-*/banner*.png
+banner app/src/main/res/drawable*/tv_banner.png
+icon app/src/main/res/mipmap-*/ic_launcher*.png
+icon app/src/main/res/drawable/ic_launcher.png
+icon app/src/main/res/drawable-nodpi/app_logo_mark.png
