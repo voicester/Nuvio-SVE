@@ -10,6 +10,7 @@ import com.nuvio.tv.livetv.data.GuideShift
 import com.nuvio.tv.livetv.data.HiddenChannelStore
 import com.nuvio.tv.livetv.data.LiveTvUserState
 import com.nuvio.tv.livetv.data.LiveTvUserStore
+import com.nuvio.tv.livetv.data.SveLiveTvPrefs
 import com.nuvio.tv.livetv.model.Channel
 import com.nuvio.tv.livetv.model.EpgRef
 import com.nuvio.tv.livetv.parse.EpgProgramme
@@ -39,8 +40,8 @@ import kotlinx.coroutines.launch
 import okhttp3.OkHttpClient
 import javax.inject.Inject
 
-/** One entry of the group column (TiviMate's left list). */
-data class SveGroup(val id: String, val label: String, val count: Int)
+/** One entry of the group column (TiviMate's left list). [hidden]: only in the manage panel. */
+data class SveGroup(val id: String, val label: String, val count: Int, val hidden: Boolean = false)
 
 /** What the Live TV screen shows. */
 data class SveLiveUi(
@@ -69,6 +70,7 @@ class SveLiveTvViewModel @Inject constructor(
     private val hiddenStore: HiddenChannelStore,
     private val userStore: LiveTvUserStore,
     private val resolver: StreamResolver,
+    private val prefs: SveLiveTvPrefs,
     @Download client: OkHttpClient
 ) : ViewModel() {
 
@@ -144,11 +146,61 @@ class SveLiveTvViewModel @Inject constructor(
         val user: LiveTvUserState?,
         val group: String,
         val refs: Map<String, EpgRef>?,
-        val hasChannelSource: Boolean
+        val hasChannelSource: Boolean,
+        val hidden: Set<String> = emptySet()
     )
 
-    private val inputs = combine(lineup, userState, selectedGroup, refs, hasChannelSource) { l, u, g, r, has ->
-        Inputs(l, u, g, r, has)
+    private val inputs = combine(
+        combine(lineup, userState, selectedGroup, refs, hasChannelSource) { l, u, g, r, has -> Inputs(l, u, g, r, has) },
+        prefs.hiddenGroups
+    ) { input, hidden -> input.copy(hidden = hidden) }
+
+    /** Every playlist group with its count and whether it is hidden: the manage-groups panel. */
+    val allGroups: StateFlow<List<SveGroup>> = combine(lineup, prefs.hiddenGroups) { l, hidden ->
+        if (l == null) {
+            emptyList()
+        } else {
+            val counts = LinkedHashMap<String, Int>()
+            for (ch in l.channels) {
+                val g = groupOf(ch)
+                counts[g] = (counts[g] ?: 0) + 1
+            }
+            counts.map { (name, count) -> SveGroup(GROUP_PREFIX + name, name, count, hidden = name in hidden) }
+        }
+    }.flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    private val _searchQuery = MutableStateFlow("")
+    val searchQuery: StateFlow<String> = _searchQuery.asStateFlow()
+
+    /** Channels whose name holds every word of the query (hidden groups included: search finds all). */
+    val searchRows: StateFlow<List<LiveRow>> = combine(
+        combine(lineup, _searchQuery, refs, ::Triple),
+        guideRepository.guides,
+        userState
+    ) { (l, query, r), guides, user ->
+        val words = query.trim().lowercase().split(Regex("\\s+")).filter { it.isNotEmpty() }
+        if (l == null || words.isEmpty()) return@combine emptyList<LiveRow>()
+        val hits = l.channels.asSequence()
+            .filter { ch -> val n = ch.name.lowercase(); words.all { it in n } }
+            .take(SEARCH_LIMIT)
+            .toList()
+        val favorites = user?.favorites.orEmpty().toSet()
+        val found: List<LiveRow> = LiveTvModel.rows(hits, l.numbers, r.orEmpty(), guides, System.currentTimeMillis(), favorites, r == null)
+        found
+    }.flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    fun setSearchQuery(query: String) {
+        _searchQuery.value = query
+    }
+
+    fun setGroupHidden(group: SveGroup, hidden: Boolean) {
+        if (group.id.startsWith(GROUP_PREFIX)) prefs.setHidden(group.label, hidden)
+    }
+
+    fun setAllGroupsHidden(groups: List<SveGroup>, hidden: Boolean) {
+        prefs.setAllHidden(groups.filter { it.id.startsWith(GROUP_PREFIX) }.map { it.label }, hidden)
     }
 
     val ui: StateFlow<SveLiveUi> = combine(inputs, guideRepository.guides, minute) { input, guides, nowMs ->
@@ -156,9 +208,9 @@ class SveLiveTvViewModel @Inject constructor(
         val favorites = input.user?.favorites.orEmpty()
         val recents = input.user?.recentKeys.orEmpty()
         val lists = LiveTvModel.userLists(l, favorites, recents)
-        val groups = buildGroups(l, lists)
+        val groups = buildGroups(l, lists, input.hidden)
         val group = input.group.takeIf { id -> groups.any { it.id == id } } ?: GROUP_ALL
-        val channels = channelsOf(group, l, lists)
+        val channels = channelsOf(group, l, lists, input.hidden)
         val rows = LiveTvModel.rows(
             channels = channels,
             numbers = l.numbers,
@@ -313,28 +365,32 @@ class SveLiveTvViewModel @Inject constructor(
         playback.tune(channel)
     }
 
-    private fun buildGroups(l: Lineup, lists: UserLists): List<SveGroup> {
+    private fun buildGroups(l: Lineup, lists: UserLists, hidden: Set<String>): List<SveGroup> {
         val counts = LinkedHashMap<String, Int>()
+        var visible = 0
         for (ch in l.channels) {
             val g = groupOf(ch)
+            if (g in hidden) continue
             counts[g] = (counts[g] ?: 0) + 1
+            visible++
         }
         return buildList {
             add(SveGroup(GROUP_FAVORITES, "Favorieten", lists.favorites.size))
             add(SveGroup(GROUP_RECENTS, "Recent bekeken", lists.recents.size))
-            add(SveGroup(GROUP_ALL, "Alle zenders", l.channels.size))
+            add(SveGroup(GROUP_ALL, "Alle zenders", visible))
             counts.forEach { (name, count) -> add(SveGroup(GROUP_PREFIX + name, name, count)) }
         }
     }
 
-    private fun channelsOf(group: String, l: Lineup, lists: UserLists): List<Channel> = when {
+    private fun channelsOf(group: String, l: Lineup, lists: UserLists, hidden: Set<String>): List<Channel> = when {
         group == GROUP_FAVORITES -> lists.favorites
         group == GROUP_RECENTS -> lists.recents
         group.startsWith(GROUP_PREFIX) -> {
             val name = group.removePrefix(GROUP_PREFIX)
             l.channels.filter { groupOf(it) == name }
         }
-        else -> l.channels
+        hidden.isEmpty() -> l.channels
+        else -> l.channels.filter { groupOf(it) !in hidden }
     }
 
     override fun onCleared() {
@@ -351,6 +407,7 @@ class SveLiveTvViewModel @Inject constructor(
         private const val MINUTE_MS = 60_000L
         private const val PREVIEW_DELAY_MS = 700L
         private const val RECENT_AFTER_MS = 10_000L
+        private const val SEARCH_LIMIT = 300
 
         /** TiviMate lists a playlist by its own groups (an Xtream login's categories). */
         fun groupOf(ch: Channel): String = ch.groups.firstOrNull()?.trim()?.ifEmpty { null } ?: NO_GROUP

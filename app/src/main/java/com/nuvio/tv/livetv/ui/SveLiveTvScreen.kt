@@ -90,6 +90,8 @@ private val clock = SimpleDateFormat("HH:mm", Locale.getDefault())
 internal fun hhmm(ms: Long): String = clock.format(Date(ms))
 
 private const val GROUP_WIDTH_DP = 230
+
+private enum class SvePanel { NONE, GROUPS, SEARCH }
 private const val HEADER_DP = 56
 
 /**
@@ -111,12 +113,16 @@ fun SveLiveTvScreen(
     val focusedKey by viewModel.focusedKey.collectAsState()
     var guideMode by remember { mutableStateOf(false) }
     var optionsFor by remember { mutableStateOf<LiveRow?>(null) }
+    var panel by remember { mutableStateOf(SvePanel.NONE) }
+    val allGroups by viewModel.allGroups.collectAsState()
+    val searchQuery by viewModel.searchQuery.collectAsState()
+    val searchRows by viewModel.searchRows.collectAsState()
     // The channel list takes focus when this changes (open, back from full screen/guide/options) and
     // never on a group change, so moving through the groups keeps focus there (TiviMate).
     var focusTick by remember { mutableIntStateOf(1) }
     var handledTick by remember { mutableIntStateOf(0) }
-    LaunchedEffect(fullscreen, guideMode, optionsFor == null) {
-        if (!fullscreen && !guideMode && optionsFor == null) focusTick++
+    LaunchedEffect(fullscreen, guideMode, optionsFor == null, panel) {
+        if (!fullscreen && !guideMode && optionsFor == null && panel == SvePanel.NONE) focusTick++
     }
 
     // Stop the stream when the app or screen goes to the background, resume on return.
@@ -136,7 +142,7 @@ fun SveLiveTvScreen(
         }
     }
 
-    BackHandler(enabled = !fullscreen && optionsFor == null) {
+    BackHandler(enabled = !fullscreen && optionsFor == null && panel == SvePanel.NONE) {
         if (guideMode) guideMode = false else onBack()
     }
 
@@ -171,11 +177,14 @@ fun SveLiveTvScreen(
                 onPlay = { viewModel.play(it.channel) },
                 onOptions = { optionsFor = it },
                 onOpenGuide = { guideMode = true },
+                onOpenSearch = { panel = SvePanel.SEARCH },
+                onOpenGroups = { panel = SvePanel.GROUPS },
+                onHideGroup = { id -> allGroups.firstOrNull { it.id == id }?.let { viewModel.setGroupHidden(it, true) } },
                 onOpenSources = onOpenSources,
                 onRefresh = viewModel::refreshAll
             )
         } else {
-            SveGuideGrid(
+            SveTvGuide(
                 ui = ui,
                 focusedKey = focusedKey,
                 programmes = viewModel::programmes,
@@ -184,13 +193,14 @@ fun SveLiveTvScreen(
             )
         }
 
-        // The one video surface: the preview window, or the whole screen.
-        val showVideo = fullscreen || (!guideMode && ui.hasSources)
+        // The one video surface: the list's preview window, the guide's, or the whole screen.
+        val showVideo = fullscreen || ui.hasSources
         if (showVideo) {
-            val x = if (fullscreen) 0.dp else previewX
-            val y = if (fullscreen) 0.dp else previewY
-            val w = if (fullscreen) screenW else previewW
-            val h = if (fullscreen) screenH else previewH
+            val guideSlot = guidePreviewSlot(screenW)
+            val x = when { fullscreen -> 0.dp; guideMode -> guideSlot.x; else -> previewX }
+            val y = when { fullscreen -> 0.dp; guideMode -> guideSlot.y; else -> previewY }
+            val w = when { fullscreen -> screenW; guideMode -> guideSlot.width; else -> previewW }
+            val h = when { fullscreen -> screenH; guideMode -> guideSlot.height; else -> previewH }
             Box(
                 modifier = Modifier
                     .offset(x = x, y = y)
@@ -233,6 +243,24 @@ fun SveLiveTvScreen(
             )
         }
 
+        when (panel) {
+            SvePanel.GROUPS -> SveGroupsPanel(
+                groups = allGroups,
+                onToggle = { viewModel.setGroupHidden(it, !it.hidden) },
+                onSetAll = viewModel::setAllGroupsHidden,
+                onDismiss = { panel = SvePanel.NONE }
+            )
+            SvePanel.SEARCH -> SveSearchPanel(
+                query = searchQuery,
+                results = searchRows,
+                nowMs = ui.nowMs,
+                onQuery = viewModel::setSearchQuery,
+                onPlay = { row -> panel = SvePanel.NONE; viewModel.play(row.channel) },
+                onDismiss = { panel = SvePanel.NONE }
+            )
+            SvePanel.NONE -> Unit
+        }
+
         optionsFor?.let { row ->
             SveOptionsPanel(
                 row = row,
@@ -264,6 +292,9 @@ private fun ListLayout(
     onPlay: (LiveRow) -> Unit,
     onOptions: (LiveRow) -> Unit,
     onOpenGuide: () -> Unit,
+    onOpenSearch: () -> Unit,
+    onOpenGroups: () -> Unit,
+    onHideGroup: (String) -> Unit,
     onOpenSources: () -> Unit,
     onRefresh: () -> Unit
 ) {
@@ -272,6 +303,8 @@ private fun ListLayout(
         Header(
             nowMs = ui.nowMs,
             onOpenGuide = onOpenGuide,
+            onOpenSearch = onOpenSearch,
+            onOpenGroups = onOpenGroups,
             onOpenSources = onOpenSources,
             onRefresh = onRefresh
         )
@@ -280,6 +313,7 @@ private fun ListLayout(
                 groups = ui.groups,
                 selected = ui.selectedGroup,
                 onGroup = onGroup,
+                onHideGroup = onHideGroup,
                 modifier = Modifier
                     .width(GROUP_WIDTH_DP.dp)
                     .fillMaxHeight()
@@ -334,6 +368,8 @@ private fun ListLayout(
 private fun Header(
     nowMs: Long,
     onOpenGuide: () -> Unit,
+    onOpenSearch: () -> Unit,
+    onOpenGroups: () -> Unit,
     onOpenSources: () -> Unit,
     onRefresh: () -> Unit
 ) {
@@ -347,6 +383,8 @@ private fun Header(
         Text("Live TV", color = SveColors.Text, fontSize = 22.sp, fontWeight = FontWeight.Bold)
         Spacer(Modifier.width(24.dp))
         HeaderButton("TV-gids", onOpenGuide)
+        HeaderButton("Zoeken", onOpenSearch)
+        HeaderButton("Groepen", onOpenGroups)
         HeaderButton("Bronnen", onOpenSources)
         HeaderButton("Vernieuwen", onRefresh)
         Spacer(Modifier.weight(1f))
@@ -375,6 +413,7 @@ private fun GroupColumn(
     groups: List<SveGroup>,
     selected: String,
     onGroup: (String) -> Unit,
+    onHideGroup: (String) -> Unit,
     modifier: Modifier
 ) {
     val state = rememberLazyListState()
@@ -402,6 +441,15 @@ private fun GroupColumn(
                         focused = it.isFocused
                         // TiviMate: a group opens as focus moves over it.
                         if (it.isFocused) onGroup(group.id)
+                    }
+                    .onPreviewKeyEvent { e ->
+                        // Menu on a playlist group hides it (TiviMate); Groepen brings it back.
+                        if (e.type == KeyEventType.KeyUp && e.key == Key.Menu && group.id.startsWith(SveLiveTvViewModel.GROUP_PREFIX)) {
+                            onHideGroup(group.id)
+                            true
+                        } else {
+                            false
+                        }
                     }
                     .clickable { onGroup(group.id) }
                     .padding(horizontal = 14.dp, vertical = 10.dp),
