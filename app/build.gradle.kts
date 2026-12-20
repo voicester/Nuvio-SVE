@@ -182,6 +182,8 @@ android {
 
         // In-app updater (GitHub Releases)
         buildConfigField("String", "GITHUB_OWNER", "\"voicester\"")
+        // SVE: build number of the GitHub Actions run (matches the sve-N release); "dev" for local builds.
+        buildConfigField("String", "SVE_BUILD", "\"${System.getenv("GITHUB_RUN_NUMBER") ?: "dev"}\"")
         buildConfigField("String", "GITHUB_REPO", "\"nuvio-sve\"")
     }
 

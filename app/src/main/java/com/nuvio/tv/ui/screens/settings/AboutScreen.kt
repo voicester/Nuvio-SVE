@@ -132,6 +132,21 @@ fun AboutSettingsContent(
                                 textAlign = TextAlign.Center
                             )
 
+                            // SVE: edition line + SVE build number
+                            Text(
+                                text = stringResource(R.string.sve_about_edition),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = NuvioTheme.colors.TextPrimary,
+                                textAlign = TextAlign.Center
+                            )
+
+                            Text(
+                                text = stringResource(R.string.sve_about_build, BuildConfig.SVE_BUILD),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = NuvioTheme.colors.TextSecondary,
+                                textAlign = TextAlign.Center
+                            )
+
                             Text(
                                 text = stringResource(R.string.about_version, BuildConfig.VERSION_NAME),
                                 style = MaterialTheme.typography.labelSmall,

@@ -3,4 +3,6 @@
     <string name="sve_no_backend_title">Sign in with your own server</string>
     <string name="sve_no_backend_body">This build has no official Nuvio server. Connect to your own Nuvio server to sync your account, or continue without an account: add-ons, Trakt and Live TV work without one.</string>
     <string name="sve_no_backend_back">Back</string>
+    <string name="sve_about_edition">Sepp Voois Edition · Live TV, Trakt &amp; own server</string>
+    <string name="sve_about_build">SVE build %1$s · based on Nuvio</string>
 </resources>
