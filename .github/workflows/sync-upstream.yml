@@ -1,0 +1,81 @@
+name: Sync official NuvioTV
+
+# Every night: take the changes made to NuvioMedia/NuvioTV (branch dev) since the commit in
+# .sve/upstream-commit and apply them to SVE with a 3-way merge, so SVE's own edits stay. Then
+# start a new APK build. When a change clashes with SVE code, an issue is opened instead.
+
+on:
+  schedule:
+    - cron: '23 2 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  issues: write
+  actions: write
+
+concurrency:
+  group: sync-upstream
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Apply upstream changes
+        id: sync
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          git config user.name "Nuvio SVE sync"
+          git config user.email "actions@users.noreply.github.com"
+          base="$(tr -d '[:space:]' < .sve/upstream-commit)"
+          git remote add upstream https://github.com/NuvioMedia/NuvioTV.git
+          git fetch --no-tags --quiet upstream dev
+          new="$(git rev-parse upstream/dev)"
+          if [ "$base" = "$new" ]; then
+            echo "Up to date with $new"
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          count="$(git rev-list --count "$base..$new")"
+          echo "Upstream: $count new commits ($base..$new)"
+          # Upstream's own CI workflows are not used by SVE.
+          git diff --binary --full-index "$base" "$new" -- . ':(exclude).github/workflows' > /tmp/upstream.patch
+          if [ ! -s /tmp/upstream.patch ]; then
+            echo "$new" > .sve/upstream-commit
+            git add .sve/upstream-commit
+            git commit -q -m "Sync NuvioTV upstream to ${new:0:8} (no app changes)"
+            git push -q origin HEAD:main
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if git apply --3way --index --whitespace=nowarn /tmp/upstream.patch; then
+            echo "$new" > .sve/upstream-commit
+            git add .sve/upstream-commit
+            log="$(git log --no-merges --format='- %s' "$base..$new" | head -n 40)"
+            git commit -q -m "Sync NuvioTV upstream: $count commits (${base:0:8}..${new:0:8})" -m "$log"
+            git push -q origin HEAD:main
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+            echo "::notice title=Upstream sync::$count NuvioTV commits applied (${new:0:8})"
+          else
+            files="$(git diff --name-only --diff-filter=U | sed 's/^/- /')"
+            [ -n "$files" ] || files="(see the workflow log)"
+            title="Upstream sync needs a hand: NuvioTV ${new:0:8}"
+            if ! gh issue list --state open --search "$title in:title" --json number --jq '.[0].number' | grep -q .; then
+              gh issue create --title "$title" --body "$(printf 'The nightly sync could not apply %s NuvioTV commits (%s..%s) automatically. These files clash with SVE changes:\n\n%s\n\nAsk Claude to resolve it, or run the sync again after fixing.' "$count" "${base:0:8}" "${new:0:8}" "$files")"
+            fi
+            echo "::error title=Upstream sync::Conflicts in: $(echo $files | tr '\n' ' ')"
+            exit 1
+          fi
+
+      - name: Build the new version
+        if: steps.sync.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run sve-build.yml --ref main

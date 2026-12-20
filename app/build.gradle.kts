@@ -141,7 +141,7 @@ android {
         minSdk = 24
         targetSdk = 36
         versionCode = 1087
-        versionName = "1.2.0-beta.8-sve.1"
+        versionName = "1.2.0-beta.8"
 
         buildConfigField("String", "PARENTAL_GUIDE_API_URL", "\"${localProperties.getProperty("PARENTAL_GUIDE_API_URL", "")}\"")
         buildConfigField("String", "INTRODB_API_URL", "\"${localProperties.getProperty("INTRODB_API_URL", "")}\"")
@@ -195,6 +195,7 @@ android {
     productFlavors {
         create("full") {
             dimension = "distribution"
+            versionNameSuffix = "-sve" // SVE: kept out of versionName so upstream version bumps merge cleanly
             buildConfigField("boolean", "FEATURE_PLUGINS_ENABLED", "true")
             // SVE: updates come from voicester/nuvio-sve releases via Downloader, not the in-app updater
             buildConfigField("boolean", "FEATURE_IN_APP_UPDATES_ENABLED", "false")
