@@ -86,8 +86,8 @@ jobs:
             files="$(git diff --name-only --diff-filter=U | sed 's/^/- /')"
             [ -n "$files" ] || files="(see the workflow log)"
             title="Upstream sync needs a hand: NuvioTV ${new:0:8}"
-            if ! gh issue list --state open --search "$title in:title" --json number --jq '.[0].number' | grep -q .; then
-              gh issue create --title "$title" --body "$(printf 'The nightly sync could not apply %s NuvioTV commits (%s..%s) automatically. These files clash with SVE changes:\n\n%s\n\nAsk Claude to resolve it, or run the sync again after fixing.' "$count" "${base:0:8}" "${new:0:8}" "$files")"
+            if ! gh issue list -R "$GITHUB_REPOSITORY" --state open --search "$title in:title" --json number --jq '.[0].number' | grep -q .; then
+              gh issue create -R "$GITHUB_REPOSITORY" --title "$title" --body "$(printf 'The nightly sync could not apply %s NuvioTV commits (%s..%s) automatically. These files clash with SVE changes:\n\n%s\n\nAsk Claude to resolve it, or run the sync again after fixing.' "$count" "${base:0:8}" "${new:0:8}" "$files")"
             fi
             echo "::error title=Upstream sync::Conflicts in: $(echo $files | tr '\n' ' ')"
             exit 1
@@ -97,4 +97,4 @@ jobs:
         if: steps.sync.outputs.changed == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh workflow run sve-build.yml --ref main
+        run: gh workflow run sve-build.yml --ref main -R "$GITHUB_REPOSITORY"
