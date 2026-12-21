@@ -96,7 +96,11 @@ jobs:
           cp "$apk" out/nuvio-sve.apk
           # Smaller APK for ARM64 TV boxes (NVIDIA Shield, Chromecast with Google TV, most Android TVs).
           arm="$(find app/build/outputs/apk/full/release -name '*arm64-v8a*.apk' | head -n1)"
-          [ -n "$arm" ] && cp "$arm" out/nuvio-sve-arm64.apk
+          if [ -n "$arm" ]; then
+            cp "$arm" out/nuvio-sve-arm64.apk
+            # same file under the ABI name the in-app updater matches on (arm64-v8a)
+            cp "$arm" out/nuvio-sve-arm64-v8a.apk
+          fi
           ls -la out
 
       - name: Verify signature and package
@@ -121,8 +125,12 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          tag="sve-${GITHUB_RUN_NUMBER}"
+          bt="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n1)"
+          vname="$("$bt/aapt2" dump badging out/nuvio-sve.apk | grep -m1 "^package:" | sed -n "s/.*versionName='\([^']*\)'.*/\1/p")"
+          [ -n "$vname" ] || { echo "No versionName in APK" >&2; exit 1; }
+          # In-app updater parses the tag as semver: v<versionName>, e.g. v1.2.0-beta.9.sve.17
+          tag="v${vname}"
           gh release create "$tag" out/*.apk \
-            --title "Nuvio SVE build ${GITHUB_RUN_NUMBER}" \
+            --title "Nuvio SVE build ${GITHUB_RUN_NUMBER} (${vname})" \
             --notes "Automatische build van ${GITHUB_SHA::7}. Downloader: https://github.com/${GITHUB_REPOSITORY}/releases/latest/download/nuvio-sve-arm64.apk (Shield/ARM64, klein) of .../nuvio-sve.apk (universeel)" \
             --latest

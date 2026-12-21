@@ -184,7 +184,7 @@ android {
         buildConfigField("String", "GITHUB_OWNER", "\"voicester\"")
         // SVE: build number of the GitHub Actions run (matches the sve-N release); "dev" for local builds.
         buildConfigField("String", "SVE_BUILD", "\"${System.getenv("GITHUB_RUN_NUMBER") ?: "dev"}\"")
-        buildConfigField("String", "GITHUB_REPO", "\"nuvio-sve\"")
+        buildConfigField("String", "GITHUB_REPO", "\"Nuvio-SVE\"")
     }
 
     // SVE: CI builds must not stop on lint findings in the ported Live TV code.
@@ -197,10 +197,16 @@ android {
     productFlavors {
         create("full") {
             dimension = "distribution"
-            versionNameSuffix = "-sve" // SVE: kept out of versionName so upstream version bumps merge cleanly
+            // SVE: kept out of versionName so upstream version bumps merge cleanly. The suffix carries the
+            // GitHub Actions run number so the in-app updater (semver compare) sees every SVE build as newer:
+            // 1.2.0-beta.9 -> 1.2.0-beta.9.sve.17, 1.2.0 -> 1.2.0-sve.17. The release tag is v<versionName>.
+            val sveRun = (System.getenv("GITHUB_RUN_NUMBER") ?: "0").toInt()
+            val upstreamName = defaultConfig.versionName ?: "0.0.0"
+            versionNameSuffix = (if (upstreamName.contains('-')) ".sve." else "-sve.") + sveRun
+            versionCode = (defaultConfig.versionCode ?: 0) * 1000 + sveRun % 1000
             buildConfigField("boolean", "FEATURE_PLUGINS_ENABLED", "true")
-            // SVE: updates come from voicester/nuvio-sve releases via Downloader, not the in-app updater
-            buildConfigField("boolean", "FEATURE_IN_APP_UPDATES_ENABLED", "false")
+            // SVE: in-app updater checks voicester/Nuvio-SVE releases (GITHUB_OWNER/GITHUB_REPO)
+            buildConfigField("boolean", "FEATURE_IN_APP_UPDATES_ENABLED", "true")
             buildConfigField("boolean", "FEATURE_IN_APP_TRAILERS_ENABLED", "true")
             buildConfigField("boolean", "FEATURE_EXTERNAL_TRAILERS_ENABLED", "true")
             buildConfigField("boolean", "FEATURE_EXTERNAL_PLAYBACK_KEEP_ALIVE_ENABLED", "true")
