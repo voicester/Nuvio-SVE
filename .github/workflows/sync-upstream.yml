@@ -53,7 +53,15 @@ jobs:
             brand_ex+=(":(exclude,glob)$pattern")
             for f in $(git diff --name-only "$base" "$new" -- ":(glob)$pattern"); do brand_changed+=("$mode $f"); done
           done < .sve/brand-files.txt
-          git diff --binary --full-index "$base" "$new" -- . ':(exclude).github/workflows' "${brand_ex[@]}" > /tmp/upstream.patch
+          # Submodule entries upstream had but SVE does not: a change to or removal of one cannot be applied here.
+          sub_ex=()
+          while IFS=$'\t' read -r meta path; do
+            case "$meta" in :160000\ *) ;; *) continue;; esac
+            [ -z "$(git ls-tree HEAD -- "$path")" ] || continue
+            echo "Skipping submodule entry not in SVE: $path"
+            sub_ex+=(":(exclude,literal)$path")
+          done < <(git diff --raw --no-renames "$base" "$new")
+          git diff --binary --full-index "$base" "$new" -- . ':(exclude).github/workflows' "${brand_ex[@]}" "${sub_ex[@]}" > /tmp/upstream.patch
           restamp() {
             [ ${#brand_changed[@]} -eq 0 ] && return 0
             pip install -q pillow
